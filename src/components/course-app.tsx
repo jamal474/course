@@ -1,0 +1,374 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  GraduationCap,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SidebarTree } from "@/components/sidebar-tree";
+import { VideoPlayer } from "@/components/video-player";
+import { CoursesGrid } from "@/components/courses-grid";
+import { cleanTitle, folderTitle } from "@/lib/format";
+import { ancestorPaths, applyProgress, filterTree, flattenVideos } from "@/lib/tree-utils";
+import type { FolderNode, TreeNode, VideoProgress } from "@/lib/types";
+
+const LAST_VIDEO_KEY = "course-app:last-video";
+const LAST_COURSE_KEY = "course-app:last-course";
+
+function toVideoUrl(path: string): string {
+  return `/api/video/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+async function postProgress(
+  path: string,
+  patch: Partial<Pick<VideoProgress, "position" | "duration" | "completed">>,
+) {
+  try {
+    await fetch("/api/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, ...patch }),
+      keepalive: true,
+    });
+  } catch {
+    // Local disk write failed silently; UI already reflects the optimistic state.
+  }
+}
+
+function defaultExpanded(nodes: TreeNode[]): Set<string> {
+  const set = new Set<string>();
+  for (const node of nodes) if (node.type === "folder") set.add(node.path);
+  return set;
+}
+
+export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
+  const [tree, setTree] = useState<TreeNode[]>(initialTree);
+  const treeRef = useRef(tree);
+  const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    treeRef.current = tree;
+  }, [tree]);
+
+  const courses = useMemo(
+    () => tree.filter((n): n is FolderNode => n.type === "folder"),
+    [tree],
+  );
+  const currentCourse = useMemo(
+    () => courses.find((c) => c.path === selectedCourse) ?? null,
+    [courses, selectedCourse],
+  );
+  const courseVideos = useMemo(
+    () => flattenVideos(currentCourse?.children ?? []),
+    [currentCourse],
+  );
+
+  // Restoring the last-opened course/video from localStorage can only happen after mount
+  // (it's a browser-only API and must not affect the server-rendered markup).
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (courses.length === 0) return;
+    try {
+      const savedCourse = localStorage.getItem(LAST_COURSE_KEY);
+      if (!savedCourse) return;
+      const course = courses.find((c) => c.path === savedCourse);
+      if (!course) return;
+      const videos = flattenVideos(course.children);
+      if (videos.length === 0) return;
+      const savedVideo = localStorage.getItem(LAST_VIDEO_KEY);
+      const path = (savedVideo && videos.some((v) => v.path === savedVideo) ? savedVideo : videos[0].path);
+      setSelectedCourse(course.path);
+      setSelectedPath(path);
+      setExpanded(() => {
+        const next = defaultExpanded(course.children);
+        for (const ancestor of ancestorPaths(path)) next.add(ancestor);
+        return next;
+      });
+    } catch {
+      // localStorage unavailable
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courses.length > 0]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const selectedVideo = useMemo(
+    () => courseVideos.find((v) => v.path === selectedPath) ?? null,
+    [courseVideos, selectedPath],
+  );
+
+  const openCourse = useCallback(
+    (coursePath: string) => {
+      const course = courses.find((c) => c.path === coursePath);
+      if (!course) return;
+      const videos = flattenVideos(course.children);
+      let path: string | null = videos[0]?.path ?? null;
+      try {
+        const savedVideo = localStorage.getItem(LAST_VIDEO_KEY);
+        if (savedVideo && videos.some((v) => v.path === savedVideo)) path = savedVideo;
+        localStorage.setItem(LAST_COURSE_KEY, coursePath);
+      } catch {
+        // ignore
+      }
+      setSelectedCourse(coursePath);
+      setSelectedPath(path);
+      setQuery("");
+      setExpanded(() => {
+        const next = defaultExpanded(course.children);
+        if (path) for (const ancestor of ancestorPaths(path)) next.add(ancestor);
+        return next;
+      });
+    },
+    [courses],
+  );
+
+  const backToCourses = useCallback(() => {
+    setSelectedCourse(null);
+    setSelectedPath(null);
+    setQuery("");
+  }, []);
+
+  const selectVideo = useCallback((path: string) => {
+    setSelectedPath(path);
+    try {
+      localStorage.setItem(LAST_VIDEO_KEY, path);
+    } catch {
+      // ignore
+    }
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      for (const ancestor of ancestorPaths(path)) next.add(ancestor);
+      return next;
+    });
+  }, []);
+
+  const toggleExpand = useCallback((path: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  const setVideoProgress = useCallback(
+    (path: string, patch: Partial<Pick<VideoProgress, "position" | "duration" | "completed">>) => {
+      const existing = flattenVideos(treeRef.current).find((v) => v.path === path)?.progress;
+      const next: VideoProgress = {
+        position: patch.position ?? existing?.position ?? 0,
+        duration: patch.duration ?? existing?.duration ?? 0,
+        completed: patch.completed ?? existing?.completed ?? false,
+        updatedAt: new Date().toISOString(),
+      };
+      setTree((prev) => applyProgress(prev, path, next));
+      void postProgress(path, patch);
+    },
+    [],
+  );
+
+  const handlePlayerProgress = useCallback(
+    (position: number, duration: number) => {
+      if (!selectedVideo) return;
+      setVideoProgress(selectedVideo.path, { position, duration });
+    },
+    [selectedVideo, setVideoProgress],
+  );
+
+  const handleToggleComplete = useCallback(() => {
+    if (!selectedVideo) return;
+    setVideoProgress(selectedVideo.path, { completed: !(selectedVideo.progress?.completed ?? false) });
+  }, [selectedVideo, setVideoProgress]);
+
+  const handleEnded = useCallback(() => {
+    if (!selectedVideo) return;
+    setVideoProgress(selectedVideo.path, {
+      completed: true,
+      position: selectedVideo.progress?.duration || undefined,
+    });
+    const idx = courseVideos.findIndex((v) => v.path === selectedVideo.path);
+    const next = courseVideos[idx + 1];
+    if (next) selectVideo(next.path);
+  }, [selectedVideo, courseVideos, selectVideo, setVideoProgress]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch("/api/tree", { cache: "no-store" });
+      const data = (await res.json()) as { tree: TreeNode[] };
+      setTree(data.tree);
+    } catch {
+      // ignore
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  const filteredTree = useMemo(
+    () => filterTree(currentCourse?.children ?? [], query),
+    [currentCourse, query],
+  );
+  const searchExpanded = useMemo(() => {
+    if (!query.trim()) return expanded;
+    const set = new Set(expanded);
+    const collectFolders = (nodes: TreeNode[]) => {
+      for (const n of nodes) {
+        if (n.type === "folder") {
+          set.add(n.path);
+          collectFolders(n.children);
+        }
+      }
+    };
+    collectFolders(filteredTree);
+    return set;
+  }, [query, expanded, filteredTree]);
+
+  const breadcrumb = selectedVideo
+    ? selectedVideo.path
+        .split("/")
+        .slice(1, -1)
+        .map(folderTitle)
+        .join(" / ")
+    : "";
+
+  if (!currentCourse) {
+    return (
+      <div className="flex h-screen w-full flex-col overflow-y-auto bg-background">
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <GraduationCap className="size-5 shrink-0 text-primary" />
+          <span className="truncate text-sm font-semibold">Course Library</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto size-7"
+            onClick={refresh}
+            title="Rescan video library"
+          >
+            <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
+          </Button>
+        </div>
+        <CoursesGrid courses={courses} onOpen={openCourse} />
+      </div>
+    );
+  }
+
+  const coursePct =
+    currentCourse.totalVideos > 0
+      ? (currentCourse.completedVideos / currentCourse.totalVideos) * 100
+      : 0;
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-background">
+      <aside
+        className={
+          sidebarOpen
+            ? "flex w-[340px] shrink-0 flex-col border-r border-border transition-all"
+            : "flex w-0 shrink-0 flex-col overflow-hidden border-r border-border transition-all"
+        }
+      >
+        <div className="flex items-center gap-1 border-b border-border px-2 py-2.5">
+          <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={backToCourses} title="All courses">
+            <ArrowLeft className="size-4" />
+          </Button>
+          <span className="truncate px-1 text-sm font-semibold">{folderTitle(currentCourse.name)}</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto size-7 shrink-0"
+            onClick={refresh}
+            title="Rescan video library"
+          >
+            <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
+          </Button>
+        </div>
+
+        <div className="border-b border-border px-3 py-2.5">
+          <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+            <span>Course progress</span>
+            <span className="font-mono tabular-nums">
+              {currentCourse.completedVideos}/{currentCourse.totalVideos}
+            </span>
+          </div>
+          <Progress value={coursePct} className="h-1.5" />
+        </div>
+
+        <div className="border-b border-border p-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search videos..."
+              className="h-8 pl-8 pr-7 text-sm"
+            />
+            {query && (
+              <button
+                onClick={() => setQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-2">
+          {filteredTree.length === 0 ? (
+            <p className="px-2 py-4 text-center text-sm text-muted-foreground">No matches.</p>
+          ) : (
+            <SidebarTree
+              nodes={filteredTree}
+              selectedPath={selectedPath}
+              expanded={searchExpanded}
+              onToggleExpand={toggleExpand}
+              onSelectVideo={selectVideo}
+            />
+          )}
+        </div>
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+          <Button variant="ghost" size="icon" className="size-7" onClick={() => setSidebarOpen((v) => !v)}>
+            {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+          </Button>
+          {selectedVideo && <p className="truncate text-xs text-muted-foreground">{breadcrumb}</p>}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          {selectedVideo ? (
+            <div className="mx-auto flex max-w-4xl flex-col gap-4">
+              <h1 className="text-lg font-semibold">{cleanTitle(selectedVideo.name)}</h1>
+              <VideoPlayer
+                video={selectedVideo}
+                streamUrl={toVideoUrl(selectedVideo.path)}
+                onProgress={handlePlayerProgress}
+                onToggleComplete={handleToggleComplete}
+                onEnded={handleEnded}
+              />
+            </div>
+          ) : (
+            <div className="mx-auto flex max-w-4xl flex-col gap-4">
+              <Skeleton className="aspect-video w-full rounded-lg" />
+              <p className="text-center text-sm text-muted-foreground">
+                No videos found in this course.
+              </p>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
