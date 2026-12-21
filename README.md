@@ -30,7 +30,7 @@ Data/
 
 ## Getting started
 
-Requires Node.js 20 or newer.
+Requires Node.js 22.12 or newer.
 
 ```bash
 git clone https://github.com/jamal474/course.git
@@ -61,3 +61,7 @@ For development with hot reload, run `npm run dev` instead.
 
 Watch progress is saved to `.data/progress.json` inside the project folder, never inside your video folder. Delete that file to reset all progress.
 
+
+## License
+
+[MIT](LICENSE)
