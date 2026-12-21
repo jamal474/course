@@ -5,8 +5,10 @@ import { readProgress } from "@/lib/progress-store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+/** Returns the library tree. `?refresh=1` rescans the disk instead of using the cached scan. */
+export async function GET(request: Request) {
+  const refresh = new URL(request.url).searchParams.get("refresh") === "1";
   const progress = await readProgress();
-  const tree = await buildTree(progress);
+  const tree = await buildTree(progress, { refresh });
   return NextResponse.json({ tree });
 }

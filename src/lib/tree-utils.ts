@@ -1,4 +1,4 @@
-import type { TreeNode, VideoProgress } from "./types";
+import type { TreeNode, VideoNode, VideoProgress } from "./types";
 
 /** Returns a new tree with the given video's progress replaced, recomputing folder aggregates along the path. */
 export function applyProgress(
@@ -25,6 +25,18 @@ export function applyProgress(
     }
     return { ...node, children, completedVideos };
   });
+}
+
+/** Finds a video by path, walking only the folders on its path. */
+export function findVideo(nodes: TreeNode[], videoPath: string): VideoNode | null {
+  for (const node of nodes) {
+    if (node.type === "video") {
+      if (node.path === videoPath) return node;
+    } else if (videoPath.startsWith(`${node.path}/`)) {
+      return findVideo(node.children, videoPath);
+    }
+  }
+  return null;
 }
 
 /** Finds every video node in document order (natural sort order already applied during scan). */

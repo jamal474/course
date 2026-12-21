@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { ChevronRight, CircleCheck, CirclePlay, Folder, FolderOpen } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,8 @@ export function SidebarTree({
   );
 }
 
-function FolderRow({
+// Memoized so a progress update only re-renders the rows on the changed path.
+const FolderRow = memo(function FolderRow({
   node,
   selectedPath,
   expanded,
@@ -116,9 +118,9 @@ function FolderRow({
       )}
     </div>
   );
-}
+});
 
-function VideoRow({
+const VideoRow = memo(function VideoRow({
   name,
   path,
   selected,
@@ -176,4 +178,4 @@ function VideoRow({
       </span>
     </button>
   );
-}
+});
