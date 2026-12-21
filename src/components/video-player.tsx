@@ -10,6 +10,7 @@ import {
 import {
   CheckCircle2,
   Circle,
+  CircleAlert,
   Maximize,
   Minimize,
   Pause,
@@ -37,6 +38,20 @@ import type { VideoNode } from "@/lib/types";
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const RESUME_THRESHOLD = 0.98;
 const SAVE_INTERVAL = 5;
+
+/** Explains why a video failed to load, based on the HTMLMediaElement error code. */
+function playbackErrorMessage(code: number | undefined, ext: string): string {
+  if (code === 4 /* MEDIA_ERR_SRC_NOT_SUPPORTED */) {
+    return `This browser can't play this ${ext} file. MP4 (H.264) and WebM play in every browser; convert the file, or try another browser.`;
+  }
+  if (code === 3 /* MEDIA_ERR_DECODE */) {
+    return "The video stopped because the file couldn't be decoded. It may be damaged or use an unsupported codec.";
+  }
+  if (code === 2 /* MEDIA_ERR_NETWORK */) {
+    return "The video couldn't be loaded from the server. Check that the server is still running.";
+  }
+  return "The video couldn't be played.";
+}
 
 type VideoPlayerProps = {
   video: VideoNode;
@@ -66,6 +81,7 @@ export function VideoPlayer({
   const [speed, setSpeed] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Reset player UI state during render when the video changes, rather than in an
   // effect, so the old video's stats never flash before the new one loads.
@@ -75,6 +91,7 @@ export function VideoPlayer({
     setCurrentTime(0);
     setDuration(0);
     setPlaying(false);
+    setError(null);
   }
 
   useEffect(() => {
@@ -239,6 +256,10 @@ export function VideoPlayer({
           onPause={handlePause}
           onEnded={handleEnded}
           onClick={togglePlay}
+          onError={() => {
+            setPlaying(false);
+            setError(playbackErrorMessage(videoRef.current?.error?.code, video.ext));
+          }}
           onVolumeChange={() => {
             const el = videoRef.current;
             if (!el) return;
@@ -246,6 +267,16 @@ export function VideoPlayer({
             setMuted(el.muted);
           }}
         />
+        {error && (
+          <div
+            role="alert"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-6 text-center"
+          >
+            <CircleAlert className="size-8 text-amber-400" />
+            <p className="max-w-md text-sm text-white/90">{error}</p>
+            <p className="max-w-md truncate font-mono text-xs text-white/50">{video.path}</p>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3">
