@@ -1,77 +1,63 @@
 # Course Library
 
-A local video tracker for the course files in `../Data`. Built with Next.js, Tailwind, and shadcn/ui.
+A self-hosted video course player for the folders of videos you already have on disk. Point it at a folder, and it turns the folder tree into a course sidebar, streams each video in the browser, and remembers how far you got.
 
-## It's always running
+Built with Next.js, Tailwind CSS and shadcn/ui.
 
-The app runs continuously under [pm2](https://pm2.keymetrics.io/), a production process manager — it survives crashes (auto-restart) and comes back after you log in (via a macOS LaunchAgent that runs `pm2 resurrect`). You don't need to start anything by hand; just open **http://localhost:3000** (or **http://course.localhost:3000** — see below) whenever you want to watch.
+## Features
 
-Useful commands, from `webapp/`:
+- Sidebar that mirrors your folder tree, with a progress bar and `completed/total` count at every level
+- Videos stream straight from disk with range requests, so seeking is instant and nothing is copied
+- Resumes where you left off, marks a video complete when it ends, and auto-plays the next one
+- Rescan button to pick up new files without restarting
+- Supports `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv` and `.avi` (playback depends on what your browser can decode; `.mp4` and `.webm` work everywhere)
 
-```bash
-npx pm2 status              # is it running?
-npx pm2 logs course-library # tail its logs
-npx pm2 restart course-library
-npx pm2 stop course-library
+## Organize your videos
+
+Any folder of videos works. Folders become sections, nested as deep as you like. Names are sorted naturally, so a numeric prefix sets the order (`2_…` comes before `10_…`). Hidden files and empty folders are skipped.
+
+```
+Data/
+├── 01_Web Development/
+│   ├── 01_HTML Basics/
+│   │   ├── 01_Introduction.mp4
+│   │   └── 02_Tags and Elements.mp4
+│   └── 02_CSS/
+│       └── 01_Selectors.mp4
+└── 02_Python/
+    └── 01_Getting Started.mp4
 ```
 
-If you change the code, rebuild and restart it to pick up the changes:
+## Getting started
+
+Requires Node.js 20 or newer.
+
+```bash
+git clone https://github.com/jamal474/course.git
+cd course
+npm install
+```
+
+Tell the app where your videos are by creating a `.env.local` file:
+
+```bash
+DATA_DIR=/path/to/your/videos
+```
+
+If `DATA_DIR` is not set, the app looks for a `Data` folder next to the project folder (`../Data`).
+
+Then build and start it:
 
 ```bash
 npm run build
-npx pm2 restart course-library
+npm start
 ```
 
-Auto-start-on-login is registered as `~/Library/LaunchAgents/com.courselibrary.pm2resurrect.plist`. To remove it entirely:
+Open the address printed in the terminal (port 3000 by default; use `npm start -- -p 4000` to change it).
 
-```bash
-launchctl bootout gui/$(id -u)/com.courselibrary.pm2resurrect
-rm ~/Library/LaunchAgents/com.courselibrary.pm2resurrect.plist
-npx pm2 delete course-library && npx pm2 save
-```
+For development with hot reload, run `npm run dev` instead.
 
-## A friendlier local address
+## Where progress is stored
 
-`http://course.localhost:3000` works right now with zero setup — browsers automatically resolve any `*.localhost` name to your own machine. It's the same app, just a nicer name than `localhost:3000`.
+Watch progress is saved to `.data/progress.json` inside the project folder, never inside your video folder. Delete that file to reset all progress.
 
-If you want a URL with **no port** (e.g. `https://course.local`), that requires steps that touch system config (editing `/etc/hosts` and/or binding a privileged port), which needs your password — so this isn't done automatically. The straightforward way:
-
-```bash
-brew install caddy
-```
-
-Create `webapp/Caddyfile`:
-
-```
-course.localhost {
-    reverse_proxy localhost:3000
-}
-```
-
-Then run once (asks for your password, since binding port 443 requires it):
-
-```bash
-sudo caddy run --config Caddyfile
-```
-
-That gives you `https://course.localhost` with a browser-trusted local certificate, no port in the URL. To make Caddy itself always-on too, run `sudo caddy add-package` isn't needed — instead register it as its own LaunchDaemon (`sudo brew services start caddy` after pointing `/opt/homebrew/etc/Caddyfile` at this config) — ask if you'd like help wiring that up.
-
-## Development
-
-```bash
-npm run dev
-```
-
-Runs a hot-reloading dev server on port 3000 — stop the pm2 instance first (`npx pm2 stop course-library`) so they don't fight over the port.
-
-## How it works
-
-- The sidebar mirrors the folder structure under `Data/` (course → subject → topic → ... → video), with a progress bar and `completed/total` count at every level.
-- Videos stream directly from disk via `/api/video/[...path]` (HTTP range requests, so seeking is instant and nothing gets copied into the app).
-- Playback progress (position, duration, completed) is stored in `.data/progress.json` next to this project — not inside `Data/`, so it won't get mixed up with the course files. Delete that file to reset all progress.
-- Videos resume from where you left off, auto-mark as completed when they finish playing, and auto-advance to the next video in the list.
-- Click the refresh icon in the sidebar to rescan `Data/` after adding new course files, without restarting the server.
-
-## Config
-
-Set `DATA_DIR` in a `.env.local` file if the course library ever moves somewhere other than `../Data` relative to this folder.
