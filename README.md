@@ -30,7 +30,7 @@ Data/
 
 ## Getting started
 
-Requires Node.js 20 or newer.
+Requires Node.js 22.12 or newer.
 
 ```bash
 git clone https://github.com/jamal474/course.git

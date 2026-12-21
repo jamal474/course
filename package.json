@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
@@ -38,6 +38,6 @@
     "url": "git+https://github.com/jamal474/course.git"
   },
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22.12"
   }
 }
