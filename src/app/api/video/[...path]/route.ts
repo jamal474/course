@@ -1,7 +1,8 @@
 import { createReadStream } from "node:fs";
 import type { ReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import { mimeForExt, resolveSafePath } from "@/lib/data-dir";
+import { mimeForExt, resolveSafePath, resolveSafeRealPath } from "@/lib/data-dir";
+import { parseRange } from "@/lib/range";
 import path from "node:path";
 
 export const runtime = "nodejs";
@@ -52,15 +53,17 @@ export async function GET(
   const { path: segments } = await context.params;
   const relPath = segments.map(decodeURIComponent).join("/");
 
-  let absPath: string;
   try {
-    absPath = resolveSafePath(relPath);
+    resolveSafePath(relPath);
   } catch {
     return new Response("Invalid path", { status: 400 });
   }
 
+  // Follows symlinks: a link that points outside DATA_DIR is treated as missing.
+  let absPath: string;
   let fileStat;
   try {
+    absPath = await resolveSafeRealPath(relPath);
     fileStat = await stat(absPath);
   } catch {
     return new Response("Not found", { status: 404 });
@@ -69,7 +72,7 @@ export async function GET(
     return new Response("Not found", { status: 404 });
   }
 
-  const ext = path.extname(absPath).toLowerCase();
+  const ext = path.extname(relPath).toLowerCase();
   const mime = mimeForExt(ext);
   const fileSize = fileStat.size;
   const range = request.headers.get("range");
@@ -81,26 +84,18 @@ export async function GET(
   };
 
   if (range) {
-    const match = /bytes=(\d*)-(\d*)/.exec(range);
-    if (!match) {
-      return new Response("Malformed range", { status: 416 });
-    }
-    const start = match[1] ? parseInt(match[1], 10) : 0;
-    let end = match[2] ? parseInt(match[2], 10) : fileSize - 1;
-    if (Number.isNaN(start) || start >= fileSize) {
+    const byteRange = parseRange(range, fileSize);
+    if (!byteRange) {
       return new Response("Range not satisfiable", {
         status: 416,
         headers: { "Content-Range": `bytes */${fileSize}` },
       });
     }
-    if (Number.isNaN(end) || end >= fileSize) end = fileSize - 1;
-    if (end < start) end = fileSize - 1;
-
-    const chunkSize = end - start + 1;
+    const { start, end } = byteRange;
     const nodeStream = createReadStream(absPath, { start, end });
 
     headers["Content-Range"] = `bytes ${start}-${end}/${fileSize}`;
-    headers["Content-Length"] = String(chunkSize);
+    headers["Content-Length"] = String(end - start + 1);
 
     return new Response(toWebStream(nodeStream), { status: 206, headers });
   }

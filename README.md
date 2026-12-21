@@ -14,7 +14,7 @@ Built with Next.js, Tailwind CSS and shadcn/ui.
 
 ## Organize your videos
 
-Any folder of videos works. Folders become sections, nested as deep as you like. Names are sorted naturally, so a numeric prefix sets the order (`2_…` comes before `10_…`). Hidden files and empty folders are skipped.
+Any folder of videos works. Folders become sections, nested as deep as you like. Names are sorted naturally, so a numeric prefix sets the order (`2_…` comes before `10_…`). Hidden files, empty folders and symlinks are skipped, and the server never serves a file whose real location is outside your video folder.
 
 ```
 Data/
@@ -55,7 +55,7 @@ npm start
 
 Open the address printed in the terminal (port 3000 by default; use `npm start -- -p 4000` to change it).
 
-For development with hot reload, run `npm run dev` instead.
+For development with hot reload, run `npm run dev` instead. Run the tests with `npm test`.
 
 ## Where progress is stored
 
