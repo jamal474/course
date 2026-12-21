@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Circle,
   CircleAlert,
+  Keyboard,
   Maximize,
   Minimize,
   Pause,
@@ -20,6 +21,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
@@ -35,7 +37,45 @@ import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
 import type { VideoNode } from "@/lib/types";
 
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const SETTINGS_KEY = "course-app:player-settings";
+
+type PlayerSettings = { volume: number; muted: boolean; speed: number };
+
+function loadSettings(): PlayerSettings {
+  const defaults: PlayerSettings = { volume: 1, muted: false, speed: 1 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<PlayerSettings>;
+    return {
+      volume: typeof saved.volume === "number" ? Math.min(Math.max(saved.volume, 0), 1) : defaults.volume,
+      muted: typeof saved.muted === "boolean" ? saved.muted : defaults.muted,
+      speed: typeof saved.speed === "number" && SPEEDS.includes(saved.speed) ? saved.speed : defaults.speed,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+/** True when a key press is meant for a text field or menu rather than the player. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target.closest("[role=listbox], [role=menu], [role=slider]")) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+const SHORTCUTS: Array<[string, string]> = [
+  ["Space / K", "Play or pause"],
+  ["J / L", "Back / forward 10 seconds"],
+  ["← / →", "Back / forward 5 seconds"],
+  ["↑ / ↓", "Volume up / down"],
+  ["M", "Mute"],
+  ["F", "Fullscreen"],
+  ["< / >", "Slower / faster"],
+  ["C", "Mark complete"],
+  ["?", "Show shortcuts"],
+];
 const RESUME_THRESHOLD = 0.98;
 const SAVE_INTERVAL = 5;
 
@@ -76,12 +116,25 @@ export function VideoPlayer({
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  // The player only mounts in the browser (after a course is picked), so reading
+  // localStorage in the initializer can't cause a hydration mismatch.
+  const [initialSettings] = useState(loadSettings);
+  const [volume, setVolume] = useState(initialSettings.volume);
+  const [muted, setMuted] = useState(initialSettings.muted);
+  const [speed, setSpeed] = useState(initialSettings.speed);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume, muted, speed }));
+    } catch {
+      // localStorage unavailable
+    }
+  }, [volume, muted, speed]);
 
   // Reset player UI state during render when the video changes, rather than in an
   // effect, so the old video's stats never flash before the new one loads.
@@ -203,32 +256,96 @@ export function VideoPlayer({
     }
   }, []);
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const changeSpeed = useCallback((rate: number) => {
+    setSpeed(rate);
+    const el = videoRef.current;
+    if (el) el.playbackRate = rate;
+  }, []);
+
+  const changeVolume = useCallback((next: number) => {
+    const el = videoRef.current;
+    const v = Math.min(Math.max(next, 0), 1);
+    if (el) {
+      el.volume = v;
+      el.muted = v === 0;
+    }
+    setVolume(v);
+    setMuted(v === 0);
+  }, []);
+
+  // Shortcuts work anywhere on the page, except while typing in a field or using a menu.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      const el = videoRef.current;
+      let handled = true;
       switch (e.key) {
         case " ":
         case "k":
-          e.preventDefault();
+        case "K":
+          // Let a focused button handle its own Space press.
+          if (e.key === " " && e.target instanceof HTMLButtonElement) return;
           togglePlay();
           break;
+        case "j":
+        case "J":
+          skip(-10);
+          break;
+        case "l":
+        case "L":
+          skip(10);
+          break;
         case "ArrowLeft":
-          e.preventDefault();
           skip(-5);
           break;
         case "ArrowRight":
-          e.preventDefault();
           skip(5);
           break;
+        case "ArrowUp":
+          changeVolume((el?.muted ? 0 : (el?.volume ?? volume)) + 0.1);
+          break;
+        case "ArrowDown":
+          changeVolume((el?.muted ? 0 : (el?.volume ?? volume)) - 0.1);
+          break;
         case "f":
+        case "F":
           toggleFullscreen();
           break;
         case "m":
+        case "M":
           toggleMute();
           break;
+        case "<":
+        case ",": {
+          const idx = SPEEDS.indexOf(speed);
+          changeSpeed(SPEEDS[Math.max(idx - 1, 0)]);
+          break;
+        }
+        case ">":
+        case ".": {
+          const idx = SPEEDS.indexOf(speed);
+          changeSpeed(SPEEDS[Math.min(idx + 1, SPEEDS.length - 1)]);
+          break;
+        }
+        case "c":
+        case "C":
+          onToggleComplete();
+          break;
+        case "?":
+          setShowShortcuts((v) => !v);
+          break;
+        case "Escape":
+          if (!showShortcuts) return;
+          setShowShortcuts(false);
+          break;
+        default:
+          handled = false;
       }
-    },
-    [togglePlay, skip, toggleFullscreen, toggleMute],
-  );
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [togglePlay, skip, toggleFullscreen, toggleMute, changeVolume, changeSpeed, onToggleComplete, speed, volume, showShortcuts]);
 
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const completed = video.progress?.completed ?? false;
@@ -241,9 +358,7 @@ export function VideoPlayer({
   return (
     <div
       ref={containerRef}
-      onKeyDown={handleKeyDown}
-      tabIndex={0}
-      className="flex flex-col gap-3 outline-none"
+      className="flex flex-col gap-3"
     >
       <div className="relative overflow-hidden rounded-lg bg-black shadow-lg">
         <video
@@ -302,30 +417,37 @@ export function VideoPlayer({
               saveProgress(t, duration);
             }}
             className="flex-1 cursor-pointer"
+            aria-label="Seek"
           />
           <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">
             {formatDuration(duration)}
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" onClick={() => skip(-10)}>
+                <Button variant="ghost" size="icon" onClick={() => skip(-10)} aria-label="Back 10 seconds">
                   <RotateCcw className="size-4" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Back 10s</TooltipContent>
             </Tooltip>
 
-            <Button variant="secondary" size="icon" onClick={togglePlay} className="mx-1">
+            <Button
+              variant="secondary"
+              size="icon"
+              onClick={togglePlay}
+              className="mx-1"
+              aria-label={playing ? "Pause" : "Play"}
+            >
               {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
             </Button>
 
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" onClick={() => skip(10)}>
+                <Button variant="ghost" size="icon" onClick={() => skip(10)} aria-label="Forward 10 seconds">
                   <RotateCw className="size-4" />
                 </Button>
               </TooltipTrigger>
@@ -333,22 +455,16 @@ export function VideoPlayer({
             </Tooltip>
 
             <div className="ml-2 flex items-center gap-1.5">
-              <Button variant="ghost" size="icon" onClick={toggleMute}>
+              <Button variant="ghost" size="icon" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
                 <VolumeIcon className="size-4" />
               </Button>
               <Slider
                 value={[muted ? 0 : volume * 100]}
                 max={100}
                 step={1}
-                onValueChange={([v]) => {
-                  const el = videoRef.current;
-                  if (!el) return;
-                  el.volume = v / 100;
-                  el.muted = v === 0;
-                  setVolume(v / 100);
-                  setMuted(v === 0);
-                }}
-                className="w-20"
+                onValueChange={([v]) => changeVolume(v / 100)}
+                className="hidden w-20 sm:flex"
+                aria-label="Volume"
               />
             </div>
           </div>
@@ -356,14 +472,9 @@ export function VideoPlayer({
           <div className="flex items-center gap-2">
             <Select
               value={String(speed)}
-              onValueChange={(v) => {
-                const rate = Number(v);
-                setSpeed(rate);
-                const el = videoRef.current;
-                if (el) el.playbackRate = rate;
-              }}
+              onValueChange={(v) => changeSpeed(Number(v))}
             >
-              <SelectTrigger size="sm" className="w-[80px]">
+              <SelectTrigger size="sm" className="w-[80px]" aria-label="Playback speed">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -385,12 +496,66 @@ export function VideoPlayer({
               {completed ? "Completed" : "Mark complete"}
             </Button>
 
-            <Button variant="ghost" size="icon" onClick={toggleFullscreen}>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setShowShortcuts(true)}
+              aria-label="Keyboard shortcuts"
+              className="hidden sm:inline-flex"
+            >
+              <Keyboard className="size-4" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            >
               {isFullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
             </Button>
           </div>
         </div>
       </div>
+
+      {showShortcuts && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setShowShortcuts(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="shortcuts-title"
+            className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="shortcuts-title" className="text-sm font-semibold">
+                Keyboard shortcuts
+              </h2>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                onClick={() => setShowShortcuts(false)}
+                aria-label="Close"
+                autoFocus
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+              {SHORTCUTS.map(([keys, action]) => (
+                <div key={keys} className="contents">
+                  <dt className="font-mono text-xs text-muted-foreground">{keys}</dt>
+                  <dd>{action}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

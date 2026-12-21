@@ -10,6 +10,7 @@ Built with Next.js, Tailwind CSS and shadcn/ui.
 - Videos stream straight from disk with range requests, so seeking is instant and nothing is copied
 - Resumes where you left off, marks a video complete when it ends, and auto-plays the next one
 - Rescan button to pick up new files without restarting
+- Keyboard shortcuts (press `?` in the player), remembered speed and volume, light and dark themes, and a phone-friendly layout
 - Supports `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv` and `.avi` (playback depends on what your browser can decode; `.mp4` and `.webm` work everywhere, and the player explains when a file can't be played)
 
 ## Organize your videos
