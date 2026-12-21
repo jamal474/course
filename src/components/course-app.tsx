@@ -18,7 +18,7 @@ import { SidebarTree } from "@/components/sidebar-tree";
 import { VideoPlayer } from "@/components/video-player";
 import { CoursesGrid } from "@/components/courses-grid";
 import { cleanTitle, folderTitle } from "@/lib/format";
-import { ancestorPaths, applyProgress, filterTree, flattenVideos } from "@/lib/tree-utils";
+import { ancestorPaths, applyProgress, filterTree, findVideo, flattenVideos } from "@/lib/tree-utils";
 import type { FolderNode, TreeNode, VideoProgress } from "@/lib/types";
 
 const LAST_VIDEO_KEY = "course-app:last-video";
@@ -166,7 +166,7 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
 
   const setVideoProgress = useCallback(
     (path: string, patch: Partial<Pick<VideoProgress, "position" | "duration" | "completed">>) => {
-      const existing = flattenVideos(treeRef.current).find((v) => v.path === path)?.progress;
+      const existing = findVideo(treeRef.current, path)?.progress;
       const next: VideoProgress = {
         position: patch.position ?? existing?.position ?? 0,
         duration: patch.duration ?? existing?.duration ?? 0,
@@ -206,7 +206,7 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch("/api/tree", { cache: "no-store" });
+      const res = await fetch("/api/tree?refresh=1", { cache: "no-store" });
       const data = (await res.json()) as { tree: TreeNode[] };
       setTree(data.tree);
     } catch {

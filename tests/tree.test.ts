@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ancestorPaths, applyProgress, filterTree, flattenVideos } from "@/lib/tree-utils";
+import { ancestorPaths, applyProgress, filterTree, findVideo, flattenVideos } from "@/lib/tree-utils";
 import type { FolderNode, TreeNode } from "@/lib/types";
 import { makeTempTree, removeTree } from "./helpers";
 
@@ -81,6 +81,14 @@ describe("filterTree", () => {
   it("keeps a whole folder when the folder name matches", () => {
     const result = filterTree(tree, "basics");
     expect(flattenVideos(result)).toHaveLength(2);
+  });
+});
+
+describe("findVideo", () => {
+  it("finds a video by path and returns null for anything else", () => {
+    expect(findVideo(tree, "Course/3_Extra/clip.MOV")?.name).toBe("clip");
+    expect(findVideo(tree, "Course/3_Extra")).toBeNull();
+    expect(findVideo(tree, "Course/3_Extra/missing.mp4")).toBeNull();
   });
 });
 
