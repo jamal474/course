@@ -2,7 +2,10 @@ import { promises as fs, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ProgressMap, VideoProgress } from "./types";
 
-const STORE_DIR = path.resolve(process.cwd(), ".data");
+// Where watch progress is saved. Override with PROGRESS_DIR (the Docker image uses /config).
+const STORE_DIR = process.env.PROGRESS_DIR
+  ? path.resolve(process.env.PROGRESS_DIR)
+  : path.resolve(process.cwd(), ".data");
 const STORE_FILE = path.join(STORE_DIR, "progress.json");
 const WRITE_DELAY_MS = 1000;
 

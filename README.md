@@ -31,6 +31,20 @@ Data/
     └── 01_Getting Started.mp4
 ```
 
+## Run with Docker
+
+```bash
+docker run -d --name course-library \
+  -p 127.0.0.1:3000:3000 \
+  -v /path/to/your/videos:/data:ro \
+  -v course-library-progress:/config \
+  ghcr.io/jamal474/course:latest
+```
+
+Open http://127.0.0.1:3000. Your videos are mounted read-only at `/data`, and progress is kept in the `course-library-progress` volume. To watch from other devices, publish the port on all interfaces (`-p 3000:3000`) and add `-e APP_PASSWORD=choose-a-password`.
+
+To build the image yourself: `docker build -t course-library .`
+
 ## Getting started
 
 Requires Node.js 22.12 or newer.
@@ -41,7 +55,7 @@ cd course
 npm install
 ```
 
-Tell the app where your videos are by creating a `.env.local` file:
+Tell the app where your videos are: copy `.env.example` to `.env.local` and set `DATA_DIR`:
 
 ```bash
 DATA_DIR=/path/to/your/videos
@@ -76,8 +90,12 @@ Then open `http://<your-computer's-IP>:3000`. The browser asks for the password 
 
 ## Where progress is stored
 
-Watch progress is saved to `.data/progress.json` inside the project folder, never inside your video folder. Delete that file to reset all progress.
+Watch progress is saved to `.data/progress.json` inside the project folder (or `PROGRESS_DIR` if set), never inside your video folder. Delete that file to reset all progress.
 
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security issue, see [SECURITY.md](SECURITY.md).
 
 ## License
 
