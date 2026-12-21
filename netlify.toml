@@ -1,0 +1,45 @@
+# Hosts the browser-only version: a static site with no server or login.
+# Videos never leave the visitor's computer.
+#
+# The site is built to live at /course (so it can sit behind a proxy at
+# <domain>/course), while Netlify publishes the files at the root of out/.
+# The rewrites below map /course/* onto them.
+[build]
+  command = "npm run build:static"
+  publish = "out"
+
+[build.environment]
+  NODE_VERSION = "22"
+  COURSE_BASE_PATH = "/course"
+
+[[redirects]]
+  from = "/"
+  to = "/course/"
+  status = 301
+
+[[redirects]]
+  from = "/course"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/course/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/course/*"
+  to = "/:splat"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    X-Frame-Options = "DENY"
+
+[[headers]]
+  for = "/course/_next/static/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

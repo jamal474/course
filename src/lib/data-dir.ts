@@ -7,16 +7,7 @@ export const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.resolve(process.cwd(), "..", "Data");
 
-export const VIDEO_EXTENSIONS = new Set([
-  ".mp4",
-  ".m4v",
-  ".mov",
-  ".webm",
-  ".mkv",
-  ".avi",
-]);
-
-export const SUBTITLE_EXTENSIONS = new Set([".vtt", ".srt"]);
+export { SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS } from "./library-core";
 
 export function mimeForExt(ext: string): string {
   switch (ext) {

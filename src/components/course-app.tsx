@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   GraduationCap,
@@ -21,38 +21,11 @@ import { VideoPlayer } from "@/components/video-player";
 import { CoursesGrid } from "@/components/courses-grid";
 import { cleanTitle, folderTitle } from "@/lib/format";
 import { ancestorPaths, applyProgress, filterTree, findVideo, flattenVideos } from "@/lib/tree-utils";
-import type { FolderNode, TreeNode, VideoProgress } from "@/lib/types";
+import { serverSource, type LibrarySource, type ProgressPatch } from "@/lib/library-source";
+import type { FolderNode, SubtitleTrack, TreeNode, VideoProgress } from "@/lib/types";
 
 const LAST_VIDEO_KEY = "course-app:last-video";
 const LAST_COURSE_KEY = "course-app:last-course";
-
-function encodePath(path: string): string {
-  return path.split("/").map(encodeURIComponent).join("/");
-}
-
-function toVideoUrl(path: string): string {
-  return `/api/video/${encodePath(path)}`;
-}
-
-function toSubtitleUrl(path: string): string {
-  return `/api/subtitles/${encodePath(path)}`;
-}
-
-async function postProgress(
-  path: string,
-  patch: Partial<Pick<VideoProgress, "position" | "duration" | "completed">>,
-) {
-  try {
-    await fetch("/api/progress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, ...patch }),
-      keepalive: true,
-    });
-  } catch {
-    // Local disk write failed silently; UI already reflects the optimistic state.
-  }
-}
 
 function defaultExpanded(nodes: TreeNode[]): Set<string> {
   const set = new Set<string>();
@@ -60,8 +33,56 @@ function defaultExpanded(nodes: TreeNode[]): Set<string> {
   return set;
 }
 
-export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
+/**
+ * Subtitle URLs for the current video. The server serves them directly; the browser-only
+ * mode reads and converts the files first, so the tracks can arrive a moment after the video.
+ */
+function useSubtitleUrls(source: LibrarySource, videoPath: string | null, tracks: SubtitleTrack[]) {
+  const [resolved, setResolved] = useState<{ key: string; urls: string[] } | null>(null);
+  const pending = useMemo(() => tracks.map((t) => source.subtitleUrl(t.path)), [source, tracks]);
+  const allReady = pending.every((u): u is string => typeof u === "string");
+  useEffect(() => {
+    if (allReady || !videoPath) return;
+    let cancelled = false;
+    Promise.all(pending.map((u) => Promise.resolve(u).catch(() => "")))
+      .then((urls) => {
+        if (!cancelled) setResolved({ key: videoPath, urls });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [allReady, pending, videoPath]);
+
+  return useMemo(() => {
+    const urls = allReady ? (pending as string[]) : resolved?.key === videoPath ? resolved.urls : null;
+    if (!urls) return [];
+    return tracks.map((t, i) => ({ ...t, url: urls[i] })).filter((t) => t.url);
+  }, [allReady, pending, resolved, videoPath, tracks]);
+}
+
+const NO_TRACKS: SubtitleTrack[] = [];
+
+export function CourseApp({
+  initialTree,
+  source = serverSource,
+  headerActions,
+  emptyState,
+}: {
+  initialTree: TreeNode[];
+  /** Where videos, subtitles and progress come from. Defaults to the self-hosted server. */
+  source?: LibrarySource;
+  /** Extra buttons for the header of the course list. */
+  headerActions?: ReactNode;
+  /** Shown on the course list when there are no courses. */
+  emptyState?: ReactNode;
+}) {
   const [tree, setTree] = useState<TreeNode[]>(initialTree);
+  // A new tree from the parent (a rescan or an import in the browser-only mode) replaces local state.
+  const [prevInitialTree, setPrevInitialTree] = useState(initialTree);
+  if (initialTree !== prevInitialTree) {
+    setPrevInitialTree(initialTree);
+    setTree(initialTree);
+  }
   const treeRef = useRef(tree);
   const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -189,7 +210,7 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
   }, []);
 
   const setVideoProgress = useCallback(
-    (path: string, patch: Partial<Pick<VideoProgress, "position" | "duration" | "completed">>) => {
+    (path: string, patch: ProgressPatch) => {
       const existing = findVideo(treeRef.current, path)?.progress;
       const next: VideoProgress = {
         position: patch.position ?? existing?.position ?? 0,
@@ -198,9 +219,9 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
         updatedAt: new Date().toISOString(),
       };
       setTree((prev) => applyProgress(prev, path, next));
-      void postProgress(path, patch);
+      source.saveProgress(path, patch, next);
     },
-    [],
+    [source],
   );
 
   const handlePlayerProgress = useCallback(
@@ -237,15 +258,14 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch("/api/tree?refresh=1", { cache: "no-store" });
-      const data = (await res.json()) as { tree: TreeNode[] };
-      setTree(data.tree);
+      const next = await source.rescan();
+      if (next) setTree(next);
     } catch {
       // ignore
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [source]);
 
   const filteredTree = useMemo(
     () => filterTree(currentCourse?.children ?? [], query),
@@ -266,6 +286,10 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
     return set;
   }, [query, expanded, filteredTree]);
 
+  const subtitles = useSubtitleUrls(source, selectedVideo?.path ?? null, selectedVideo?.subtitles ?? NO_TRACKS);
+  const selectedVideoPath = selectedVideo?.path ?? null;
+  const streamUrl = useMemo(() => (selectedVideoPath ? source.videoUrl(selectedVideoPath) : ""), [source, selectedVideoPath]);
+
   const breadcrumb = selectedVideo
     ? selectedVideo.path
         .split("/")
@@ -280,7 +304,8 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <GraduationCap className="size-5 shrink-0 text-primary" />
           <span className="truncate text-sm font-semibold">Course Library</span>
-          <ThemeToggle className="ml-auto size-7" />
+          <div className="ml-auto flex items-center gap-1">{headerActions}</div>
+          <ThemeToggle className="size-7" />
           <Button
             variant="ghost"
             size="icon"
@@ -292,7 +317,7 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
             <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
           </Button>
         </div>
-        <CoursesGrid courses={courses} onOpen={openCourse} />
+        <CoursesGrid courses={courses} onOpen={openCourse} emptyState={emptyState} />
       </div>
     );
   }
@@ -417,12 +442,12 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
               <h1 className="text-lg font-semibold">{cleanTitle(selectedVideo.name)}</h1>
               <VideoPlayer
                 video={selectedVideo}
-                streamUrl={toVideoUrl(selectedVideo.path)}
+                streamUrl={streamUrl}
                 onProgress={handlePlayerProgress}
                 onToggleComplete={handleToggleComplete}
                 onEnded={handleEnded}
                 autoPlay={autoPlay}
-                subtitles={selectedVideo.subtitles.map((t) => ({ ...t, url: toSubtitleUrl(t.path) }))}
+                subtitles={subtitles}
                 prevTitle={prevVideo ? cleanTitle(prevVideo.name) : null}
                 nextTitle={nextVideo ? cleanTitle(nextVideo.name) : null}
                 onPrev={goPrev}
