@@ -4,6 +4,8 @@ A self-hosted video course player for the folders of videos you already have on 
 
 Built with Next.js, Tailwind CSS and shadcn/ui.
 
+**Try it without installing anything at [sabo.sh/course](https://sabo.sh/course).** Pick your course folder and the videos play straight from your computer: nothing is uploaded, there is no account, and your progress is saved in your browser. Or [self-host it](#run-with-docker) to keep progress on your own server and watch from any device on your network.
+
 ## Features
 
 - Sidebar that mirrors your folder tree, with a progress bar and `completed/total` count at every level
@@ -30,6 +32,16 @@ Data/
 └── 02_Python/
     └── 01_Getting Started.mp4
 ```
+
+## Use it in the browser
+
+The hosted version is the same player built as a static site. The first time, click **Choose course folder** and pick the folder that holds your courses (or a single course folder).
+
+- **Chrome and Edge** remember the folder. On later visits it opens straight away, or after one click to allow access again.
+- **Firefox and Safari** can't remember folders, so you pick it again each visit. Your progress is still kept.
+- Progress lives in this browser on this device, and is lost if you clear the site's data. Use the export button on the course list to back it up, and import it on another browser. Import also accepts a self-hosted `.data/progress.json`.
+
+To build it yourself, run `npm run build:static` and serve the `out/` folder from any static host (`npm run dev:static` for development). Set `COURSE_BASE_PATH=/course` to serve it from a sub-path. `netlify.toml` has the settings for Netlify.
 
 ## Run with Docker
 

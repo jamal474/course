@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { BookOpen, ChevronRight, Play } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { cleanTitle, folderTitle } from "@/lib/format";
@@ -10,13 +10,17 @@ import type { FolderNode } from "@/lib/types";
 export function CoursesGrid({
   courses,
   onOpen,
+  emptyState,
 }: {
   courses: FolderNode[];
   onOpen: (coursePath: string, videoPath?: string) => void;
+  /** Replaces the default "no courses" help, which is about the self-hosted server. */
+  emptyState?: ReactNode;
 }) {
   const resume = useMemo(() => continueWatching(courses), [courses]);
 
   if (courses.length === 0) {
+    if (emptyState) return <div className="flex flex-1 items-center justify-center p-6">{emptyState}</div>;
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="max-w-md text-center text-sm text-muted-foreground">

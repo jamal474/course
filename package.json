@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1",
     "build": "next build",
+    "dev:static": "COURSE_TARGET=static next dev -H 127.0.0.1",
+    "build:static": "COURSE_TARGET=static next build",
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
