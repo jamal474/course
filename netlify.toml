@@ -16,6 +16,7 @@
   from = "/"
   to = "/course/"
   status = 301
+  force = true
 
 [[redirects]]
   from = "/course"
