@@ -1,0 +1,12 @@
+.git
+.github
+.next
+.data
+node_modules
+coverage
+tests
+*.md
+.env*
+!.env.example
+Dockerfile
+.dockerignore
