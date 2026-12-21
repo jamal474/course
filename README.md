@@ -61,3 +61,7 @@ For development with hot reload, run `npm run dev` instead.
 
 Watch progress is saved to `.data/progress.json` inside the project folder, never inside your video folder. Delete that file to reset all progress.
 
+
+## License
+
+[MIT](LICENSE)
