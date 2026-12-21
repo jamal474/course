@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { cn } from "@/lib/utils";
 import { SidebarTree } from "@/components/sidebar-tree";
 import { VideoPlayer } from "@/components/video-player";
 import { CoursesGrid } from "@/components/courses-grid";
@@ -57,7 +59,10 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  // The sidebar is a column on wide screens and a slide-over drawer on narrow ones,
+  // each with its own open state so neither flashes open on load.
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -141,8 +146,14 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
     setQuery("");
   }, []);
 
+  const toggleSidebar = useCallback(() => {
+    if (window.matchMedia("(min-width: 768px)").matches) setSidebarOpen((v) => !v);
+    else setDrawerOpen((v) => !v);
+  }, []);
+
   const selectVideo = useCallback((path: string) => {
     setSelectedPath(path);
+    setDrawerOpen(false);
     try {
       localStorage.setItem(LAST_VIDEO_KEY, path);
     } catch {
@@ -245,16 +256,18 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
 
   if (!currentCourse) {
     return (
-      <div className="flex h-screen w-full flex-col overflow-y-auto bg-background">
+      <div className="flex h-dvh w-full flex-col overflow-y-auto bg-background">
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <GraduationCap className="size-5 shrink-0 text-primary" />
           <span className="truncate text-sm font-semibold">Course Library</span>
+          <ThemeToggle className="ml-auto size-7" />
           <Button
             variant="ghost"
             size="icon"
-            className="ml-auto size-7"
+            className="size-7"
             onClick={refresh}
             title="Rescan video library"
+            aria-label="Rescan video library"
           >
             <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
           </Button>
@@ -270,16 +283,32 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
       : 0;
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background">
+    <div className="flex h-dvh w-full overflow-hidden bg-background">
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          onClick={() => setDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <aside
-        className={
-          sidebarOpen
-            ? "flex w-[340px] shrink-0 flex-col border-r border-border transition-all"
-            : "flex w-0 shrink-0 flex-col overflow-hidden border-r border-border transition-all"
-        }
+        aria-label="Course contents"
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-[min(340px,85vw)] shrink-0 flex-col border-r border-border bg-background transition-transform",
+          "md:static md:z-auto md:translate-x-0 md:transition-[width]",
+          drawerOpen ? "translate-x-0" : "-translate-x-full",
+          sidebarOpen ? "md:w-[340px]" : "md:w-0 md:overflow-hidden md:border-r-0",
+        )}
       >
         <div className="flex items-center gap-1 border-b border-border px-2 py-2.5">
-          <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={backToCourses} title="All courses">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0"
+            onClick={backToCourses}
+            title="All courses"
+            aria-label="All courses"
+          >
             <ArrowLeft className="size-4" />
           </Button>
           <span className="truncate px-1 text-sm font-semibold">{folderTitle(currentCourse.name)}</span>
@@ -289,6 +318,7 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
             className="ml-auto size-7 shrink-0"
             onClick={refresh}
             title="Rescan video library"
+            aria-label="Rescan video library"
           >
             <RefreshCw className={refreshing ? "size-3.5 animate-spin" : "size-3.5"} />
           </Button>
@@ -311,11 +341,13 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search videos..."
+              aria-label="Search videos"
               className="h-8 pl-8 pr-7 text-sm"
             />
             {query && (
               <button
                 onClick={() => setQuery("")}
+                aria-label="Clear search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3.5" />
@@ -341,13 +373,25 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
 
       <main className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-          <Button variant="ghost" size="icon" className="size-7" onClick={() => setSidebarOpen((v) => !v)}>
-            {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 shrink-0"
+            onClick={toggleSidebar}
+            aria-label="Toggle course contents"
+          >
+            <PanelLeftOpen className="size-4 md:hidden" />
+            {sidebarOpen ? (
+              <PanelLeftClose className="hidden size-4 md:block" />
+            ) : (
+              <PanelLeftOpen className="hidden size-4 md:block" />
+            )}
           </Button>
           {selectedVideo && <p className="truncate text-xs text-muted-foreground">{breadcrumb}</p>}
+          <ThemeToggle className="ml-auto size-7 shrink-0" />
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6">
           {selectedVideo ? (
             <div className="mx-auto flex max-w-4xl flex-col gap-4">
               <h1 className="text-lg font-semibold">{cleanTitle(selectedVideo.name)}</h1>

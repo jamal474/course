@@ -15,15 +15,20 @@ export function CoursesGrid({
   if (courses.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <p className="text-sm text-muted-foreground">
-          No courses found. Add course folders under Data/ and click rescan.
-        </p>
+        <div className="max-w-md text-center text-sm text-muted-foreground">
+          <p className="mb-2 font-medium text-foreground">No courses found</p>
+          <p>
+            Put each course in its own folder inside your video folder, then click rescan. To use a
+            different folder, set <code className="font-mono text-xs">DATA_DIR</code> in{" "}
+            <code className="font-mono text-xs">.env.local</code> and restart the server.
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl p-6">
+    <div className="mx-auto w-full max-w-5xl p-4 sm:p-6">
       <h1 className="mb-1 text-xl font-semibold">Your courses</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {courses.length} course{courses.length === 1 ? "" : "s"} in your library
