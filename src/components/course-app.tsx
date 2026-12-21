@@ -26,8 +26,16 @@ import type { FolderNode, TreeNode, VideoProgress } from "@/lib/types";
 const LAST_VIDEO_KEY = "course-app:last-video";
 const LAST_COURSE_KEY = "course-app:last-course";
 
+function encodePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
 function toVideoUrl(path: string): string {
-  return `/api/video/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `/api/video/${encodePath(path)}`;
+}
+
+function toSubtitleUrl(path: string): string {
+  return `/api/subtitles/${encodePath(path)}`;
 }
 
 async function postProgress(
@@ -63,6 +71,8 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
   // each with its own open state so neither flashes open on load.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Play as soon as the video loads: true after Next/Previous or "Up next", false after a manual pick.
+  const [autoPlay, setAutoPlay] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -116,14 +126,16 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
   );
 
   const openCourse = useCallback(
-    (coursePath: string) => {
+    (coursePath: string, videoPath?: string) => {
       const course = courses.find((c) => c.path === coursePath);
       if (!course) return;
       const videos = flattenVideos(course.children);
       let path: string | null = videos[0]?.path ?? null;
+      setAutoPlay(false);
       try {
-        const savedVideo = localStorage.getItem(LAST_VIDEO_KEY);
+        const savedVideo = videoPath ?? localStorage.getItem(LAST_VIDEO_KEY);
         if (savedVideo && videos.some((v) => v.path === savedVideo)) path = savedVideo;
+        if (path) localStorage.setItem(LAST_VIDEO_KEY, path);
         localStorage.setItem(LAST_COURSE_KEY, coursePath);
       } catch {
         // ignore
@@ -151,7 +163,8 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
     else setDrawerOpen((v) => !v);
   }, []);
 
-  const selectVideo = useCallback((path: string) => {
+  const selectVideo = useCallback((path: string, play = false) => {
+    setAutoPlay(play);
     setSelectedPath(path);
     setDrawerOpen(false);
     try {
@@ -209,10 +222,17 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
       completed: true,
       position: selectedVideo.progress?.duration || undefined,
     });
-    const idx = courseVideos.findIndex((v) => v.path === selectedVideo.path);
-    const next = courseVideos[idx + 1];
-    if (next) selectVideo(next.path);
-  }, [selectedVideo, courseVideos, selectVideo, setVideoProgress]);
+  }, [selectedVideo, setVideoProgress]);
+
+  const selectedIndex = selectedVideo ? courseVideos.findIndex((v) => v.path === selectedVideo.path) : -1;
+  const prevVideo = selectedIndex > 0 ? courseVideos[selectedIndex - 1] : null;
+  const nextVideo = selectedIndex >= 0 ? (courseVideos[selectedIndex + 1] ?? null) : null;
+  const goPrev = useCallback(() => {
+    if (prevVideo) selectVideo(prevVideo.path, true);
+  }, [prevVideo, selectVideo]);
+  const goNext = useCallback(() => {
+    if (nextVideo) selectVideo(nextVideo.path, true);
+  }, [nextVideo, selectVideo]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -401,6 +421,12 @@ export function CourseApp({ initialTree }: { initialTree: TreeNode[] }) {
                 onProgress={handlePlayerProgress}
                 onToggleComplete={handleToggleComplete}
                 onEnded={handleEnded}
+                autoPlay={autoPlay}
+                subtitles={selectedVideo.subtitles.map((t) => ({ ...t, url: toSubtitleUrl(t.path) }))}
+                prevTitle={prevVideo ? cleanTitle(prevVideo.name) : null}
+                nextTitle={nextVideo ? cleanTitle(nextVideo.name) : null}
+                onPrev={goPrev}
+                onNext={goNext}
               />
             </div>
           ) : (

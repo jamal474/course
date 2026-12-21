@@ -8,7 +8,9 @@ Built with Next.js, Tailwind CSS and shadcn/ui.
 
 - Sidebar that mirrors your folder tree, with a progress bar and `completed/total` count at every level
 - Videos stream straight from disk with range requests, so seeking is instant and nothing is copied
-- Resumes where you left off, marks a video complete when it ends, and auto-plays the next one
+- Resumes where you left off, marks a video complete when it ends, and counts down to the next one
+- "Continue watching" on the home page, and previous/next buttons in the player
+- Subtitles: put `Video name.srt` or `Video name.vtt` next to the video (add a language code for more than one, like `Video name.en.srt`)
 - Rescan button to pick up new files without restarting
 - Keyboard shortcuts (press `?` in the player), remembered speed and volume, light and dark themes, and a phone-friendly layout
 - Supports `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv` and `.avi` (playback depends on what your browser can decode; `.mp4` and `.webm` work everywhere, and the player explains when a file can't be played)

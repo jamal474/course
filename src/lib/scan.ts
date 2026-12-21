@@ -1,8 +1,8 @@
 import { watch, type FSWatcher } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { DATA_DIR, VIDEO_EXTENSIONS } from "./data-dir";
-import type { FolderNode, ProgressMap, TreeNode, VideoNode } from "./types";
+import { DATA_DIR, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS } from "./data-dir";
+import type { FolderNode, ProgressMap, SubtitleTrack, TreeNode, VideoNode } from "./types";
 
 /** Natural sort: "2_Foo" before "10_Foo", falls back to locale compare. */
 function naturalCompare(a: string, b: string): number {
@@ -18,7 +18,40 @@ function naturalCompare(a: string, b: string): number {
 /** Folder structure as scanned from disk, before progress is merged in. */
 type ScannedNode =
   | { type: "folder"; name: string; path: string; children: ScannedNode[] }
-  | { type: "video"; name: string; path: string; ext: string };
+  | { type: "video"; name: string; path: string; ext: string; subtitles: SubtitleTrack[] };
+
+/**
+ * Finds subtitle files next to a video: "Intro.srt", "Intro.vtt" or "Intro.<lang>.srt".
+ * `files` are the other file names in the same folder.
+ */
+function findSubtitles(videoName: string, files: string[], relDir: string): SubtitleTrack[] {
+  const tracks: SubtitleTrack[] = [];
+  for (const file of files) {
+    const ext = path.extname(file).toLowerCase();
+    if (!SUBTITLE_EXTENSIONS.has(ext)) continue;
+    const stem = file.slice(0, -ext.length);
+    let lang: string | null = null;
+    if (stem !== videoName) {
+      if (!stem.startsWith(`${videoName}.`)) continue;
+      lang = stem.slice(videoName.length + 1);
+      if (!/^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(lang)) continue;
+    }
+    tracks.push({
+      path: relDir ? `${relDir}/${file}` : file,
+      lang,
+      label: lang ? lang.toUpperCase() : "Subtitles",
+    });
+  }
+  // Prefer WebVTT when both formats exist for the same language.
+  const byLang = new Map<string, SubtitleTrack>();
+  for (const track of tracks.sort((a, b) => a.path.localeCompare(b.path))) {
+    const key = track.lang ?? "";
+    const existing = byLang.get(key);
+    if (!existing || track.path.toLowerCase().endsWith(".vtt")) byLang.set(key, track);
+  }
+  // Untagged file first, then by language.
+  return [...byLang.values()].sort((a, b) => (a.lang ?? "").localeCompare(b.lang ?? ""));
+}
 
 async function scanDir(absDir: string, relDir: string): Promise<ScannedNode[]> {
   let entries;
@@ -27,6 +60,8 @@ async function scanDir(absDir: string, relDir: string): Promise<ScannedNode[]> {
   } catch {
     return [];
   }
+
+  const fileNames = entries.filter((e) => e.isFile()).map((e) => e.name);
 
   const scanned = await Promise.all(
     entries.map(async (entry): Promise<ScannedNode | null> => {
@@ -40,7 +75,8 @@ async function scanDir(absDir: string, relDir: string): Promise<ScannedNode[]> {
         const ext = path.extname(entry.name).toLowerCase();
         if (!VIDEO_EXTENSIONS.has(ext)) return null;
         // Slice rather than path.basename(name, ext): ext is lower-cased, the file name may not be.
-        return { type: "video", name: entry.name.slice(0, -ext.length), path: relPath, ext };
+        const name = entry.name.slice(0, -ext.length);
+        return { type: "video", name, path: relPath, ext, subtitles: findSubtitles(name, fileNames, relDir) };
       }
       return null;
     }),

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ancestorPaths, applyProgress, filterTree, findVideo, flattenVideos } from "@/lib/tree-utils";
-import type { FolderNode, TreeNode } from "@/lib/types";
+import { ancestorPaths, applyProgress, continueWatching, filterTree, findVideo, flattenVideos } from "@/lib/tree-utils";
+import type { FolderNode, TreeNode, VideoNode, VideoProgress } from "@/lib/types";
 import { makeTempTree, removeTree } from "./helpers";
 
 let base: string;
@@ -96,5 +96,48 @@ describe("ancestorPaths", () => {
   it("lists each parent folder path", () => {
     expect(ancestorPaths("a/b/c.mp4")).toEqual(["a", "a/b"]);
     expect(ancestorPaths("c.mp4")).toEqual([]);
+  });
+});
+
+describe("continueWatching", () => {
+  const video = (path: string, progress: Partial<VideoProgress> | null): VideoNode => ({
+    type: "video",
+    name: path.split("/").pop()!,
+    path,
+    ext: ".mp4",
+    subtitles: [],
+    progress: progress
+      ? { position: 0, duration: 100, completed: false, updatedAt: "2026-01-01T00:00:00Z", ...progress }
+      : null,
+  });
+  const course = (name: string, videos: VideoNode[]): FolderNode => ({
+    type: "folder",
+    name,
+    path: name,
+    children: videos,
+    totalVideos: videos.length,
+    completedVideos: videos.filter((v) => v.progress?.completed).length,
+  });
+
+  it("resumes the most recently watched video, newest course first", () => {
+    const a = course("A", [video("A/1", { updatedAt: "2026-01-02" }), video("A/2", null)]);
+    const b = course("B", [video("B/1", { updatedAt: "2026-01-01" }), video("B/2", { updatedAt: "2026-01-05" })]);
+    const result = continueWatching([a, b]);
+    expect(result.map((r) => r.video.path)).toEqual(["B/2", "A/1"]);
+  });
+
+  it("moves on to the next unfinished video when the last one was finished", () => {
+    const a = course("A", [
+      video("A/1", { completed: true, updatedAt: "2026-01-03" }),
+      video("A/2", { completed: true, updatedAt: "2026-01-01" }),
+      video("A/3", null),
+    ]);
+    expect(continueWatching([a])[0].video.path).toBe("A/3");
+  });
+
+  it("skips courses never started or fully finished", () => {
+    const fresh = course("Fresh", [video("Fresh/1", null)]);
+    const done = course("Done", [video("Done/1", { completed: true })]);
+    expect(continueWatching([fresh, done])).toEqual([]);
   });
 });

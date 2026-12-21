@@ -7,11 +7,20 @@ export type VideoProgress = {
 
 export type ProgressMap = Record<string, VideoProgress>;
 
+export type SubtitleTrack = {
+  /** Path of the .vtt or .srt file, relative to DATA_DIR. */
+  path: string;
+  /** Language code from the file name ("Intro.en.srt" -> "en"), if any. */
+  lang: string | null;
+  label: string;
+};
+
 export type VideoNode = {
   type: "video";
   name: string;
   path: string;
   ext: string;
+  subtitles: SubtitleTrack[];
   progress: VideoProgress | null;
 };
 
