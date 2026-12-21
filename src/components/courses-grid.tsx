@@ -1,8 +1,10 @@
 "use client";
 
-import { BookOpen, ChevronRight } from "lucide-react";
+import { useMemo } from "react";
+import { BookOpen, ChevronRight, Play } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-import { folderTitle } from "@/lib/format";
+import { cleanTitle, folderTitle } from "@/lib/format";
+import { continueWatching } from "@/lib/tree-utils";
 import type { FolderNode } from "@/lib/types";
 
 export function CoursesGrid({
@@ -10,8 +12,10 @@ export function CoursesGrid({
   onOpen,
 }: {
   courses: FolderNode[];
-  onOpen: (path: string) => void;
+  onOpen: (coursePath: string, videoPath?: string) => void;
 }) {
+  const resume = useMemo(() => continueWatching(courses), [courses]);
+
   if (courses.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
@@ -29,6 +33,38 @@ export function CoursesGrid({
 
   return (
     <div className="mx-auto w-full max-w-5xl p-4 sm:p-6">
+      {resume.length > 0 && (
+        <section aria-labelledby="continue-title" className="mb-8">
+          <h2 id="continue-title" className="mb-3 text-sm font-semibold text-muted-foreground">
+            Continue watching
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {resume.map(({ course, video }) => {
+              const pct =
+                video.progress && video.progress.duration > 0
+                  ? (video.progress.position / video.progress.duration) * 100
+                  : 0;
+              return (
+                <button
+                  key={course.path}
+                  onClick={() => onOpen(course.path, video.path)}
+                  className="group flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent"
+                >
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <Play className="size-4 translate-x-px" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{cleanTitle(video.name)}</p>
+                    <p className="truncate text-xs text-muted-foreground">{folderTitle(course.name)}</p>
+                    {pct > 0 && <Progress value={pct} className="mt-2 h-1" />}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <h1 className="mb-1 text-xl font-semibold">Your courses</h1>
       <p className="mb-6 text-sm text-muted-foreground">
         {courses.length} course{courses.length === 1 ? "" : "s"} in your library

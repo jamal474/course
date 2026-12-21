@@ -16,6 +16,8 @@ export const VIDEO_EXTENSIONS = new Set([
   ".avi",
 ]);
 
+export const SUBTITLE_EXTENSIONS = new Set([".vtt", ".srt"]);
+
 export function mimeForExt(ext: string): string {
   switch (ext) {
     case ".mp4":

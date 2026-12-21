@@ -1,4 +1,4 @@
-import type { TreeNode, VideoNode, VideoProgress } from "./types";
+import type { FolderNode, TreeNode, VideoNode, VideoProgress } from "./types";
 
 /** Returns a new tree with the given video's progress replaced, recomputing folder aggregates along the path. */
 export function applyProgress(
@@ -81,4 +81,31 @@ export function ancestorPaths(targetPath: string): string[] {
     ancestors.push(segments.slice(0, i).join("/"));
   }
   return ancestors;
+}
+
+export type ResumeItem = { course: FolderNode; video: VideoNode; lastWatched: string };
+
+/**
+ * For each started, unfinished course, picks the video to resume: the one watched
+ * most recently, or the next one if that video is finished. Most recent first.
+ */
+export function continueWatching(courses: FolderNode[], limit = 4): ResumeItem[] {
+  const items: ResumeItem[] = [];
+  for (const course of courses) {
+    if (course.totalVideos > 0 && course.completedVideos === course.totalVideos) continue;
+    const videos = flattenVideos(course.children);
+    let lastIndex = -1;
+    for (let i = 0; i < videos.length; i++) {
+      const updatedAt = videos[i].progress?.updatedAt;
+      if (updatedAt && (lastIndex === -1 || updatedAt > videos[lastIndex].progress!.updatedAt)) lastIndex = i;
+    }
+    if (lastIndex === -1) continue;
+    const last = videos[lastIndex];
+    const video = last.progress?.completed
+      ? (videos.slice(lastIndex + 1).find((v) => !v.progress?.completed) ??
+        videos.find((v) => !v.progress?.completed))
+      : last;
+    if (video) items.push({ course, video, lastWatched: last.progress!.updatedAt });
+  }
+  return items.sort((a, b) => b.lastWatched.localeCompare(a.lastWatched)).slice(0, limit);
 }

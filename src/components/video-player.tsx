@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import {
+  Captions,
   CheckCircle2,
   Circle,
   CircleAlert,
@@ -18,6 +19,8 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  SkipBack,
+  SkipForward,
   Volume1,
   Volume2,
   VolumeX,
@@ -35,21 +38,28 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
-import type { VideoNode } from "@/lib/types";
+import type { SubtitleTrack, VideoNode } from "@/lib/types";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const SETTINGS_KEY = "course-app:player-settings";
 
-type PlayerSettings = { volume: number; muted: boolean; speed: number };
+type PlayerSettings = {
+  volume: number;
+  muted: boolean;
+  speed: number;
+  /** Preferred subtitle language ("" for an untagged file), or null for captions off. */
+  captions: string | null;
+};
 
 function loadSettings(): PlayerSettings {
-  const defaults: PlayerSettings = { volume: 1, muted: false, speed: 1 };
+  const defaults: PlayerSettings = { volume: 1, muted: false, speed: 1, captions: null };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<PlayerSettings>;
     return {
       volume: typeof saved.volume === "number" ? Math.min(Math.max(saved.volume, 0), 1) : defaults.volume,
       muted: typeof saved.muted === "boolean" ? saved.muted : defaults.muted,
       speed: typeof saved.speed === "number" && SPEEDS.includes(saved.speed) ? saved.speed : defaults.speed,
+      captions: typeof saved.captions === "string" ? saved.captions : defaults.captions,
     };
   } catch {
     return defaults;
@@ -73,10 +83,13 @@ const SHORTCUTS: Array<[string, string]> = [
   ["M", "Mute"],
   ["F", "Fullscreen"],
   ["< / >", "Slower / faster"],
+  ["N / P", "Next / previous video"],
+  ["S", "Subtitles on / off"],
   ["C", "Mark complete"],
   ["?", "Show shortcuts"],
 ];
 const RESUME_THRESHOLD = 0.98;
+const UP_NEXT_SECONDS = 5;
 const SAVE_INTERVAL = 5;
 
 /** Explains why a video failed to load, based on the HTMLMediaElement error code. */
@@ -93,12 +106,21 @@ function playbackErrorMessage(code: number | undefined, ext: string): string {
   return "The video couldn't be played.";
 }
 
+export type PlayerSubtitle = SubtitleTrack & { url: string };
+
 type VideoPlayerProps = {
   video: VideoNode;
   streamUrl: string;
   onProgress: (position: number, duration: number) => void;
   onToggleComplete: () => void;
   onEnded: () => void;
+  /** Start playing as soon as the video loads. */
+  autoPlay: boolean;
+  subtitles: PlayerSubtitle[];
+  prevTitle: string | null;
+  nextTitle: string | null;
+  onPrev: () => void;
+  onNext: () => void;
 };
 
 export function VideoPlayer({
@@ -107,6 +129,12 @@ export function VideoPlayer({
   onProgress,
   onToggleComplete,
   onEnded,
+  autoPlay,
+  subtitles,
+  prevTitle,
+  nextTitle,
+  onPrev,
+  onNext,
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -122,7 +150,10 @@ export function VideoPlayer({
   const [volume, setVolume] = useState(initialSettings.volume);
   const [muted, setMuted] = useState(initialSettings.muted);
   const [speed, setSpeed] = useState(initialSettings.speed);
+  const [captions, setCaptions] = useState(initialSettings.captions);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  /** Seconds left before the next video starts, or null when no countdown is running. */
+  const [upNext, setUpNext] = useState<number | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
@@ -130,11 +161,49 @@ export function VideoPlayer({
 
   useEffect(() => {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume, muted, speed }));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume, muted, speed, captions }));
     } catch {
       // localStorage unavailable
     }
-  }, [volume, muted, speed]);
+  }, [volume, muted, speed, captions]);
+
+  // Which subtitle track is showing: the preferred language if this video has it, else the first.
+  const activeTrack =
+    captions === null || subtitles.length === 0
+      ? -1
+      : Math.max(
+          subtitles.findIndex((t) => (t.lang ?? "") === captions),
+          0,
+        );
+
+  const applyTracks = useCallback(() => {
+    const tracks = videoRef.current?.textTracks;
+    if (!tracks) return;
+    for (let i = 0; i < tracks.length; i++) tracks[i].mode = i === activeTrack ? "showing" : "disabled";
+  }, [activeTrack]);
+
+  useEffect(applyTracks, [applyTracks, subtitles]);
+
+  /** Cycles captions: off, then each track in turn, then off again. */
+  const cycleCaptions = useCallback(() => {
+    if (subtitles.length === 0) return;
+    const next = activeTrack + 1;
+    setCaptions(next >= subtitles.length ? null : (subtitles[next].lang ?? ""));
+  }, [activeTrack, subtitles]);
+
+  // "Up next" countdown after a video ends.
+  useEffect(() => {
+    if (upNext === null) return;
+    const timer = setTimeout(() => {
+      if (upNext <= 1) {
+        setUpNext(null);
+        onNext();
+      } else {
+        setUpNext(upNext - 1);
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [upNext, onNext]);
 
   // Reset player UI state during render when the video changes, rather than in an
   // effect, so the old video's stats never flash before the new one loads.
@@ -145,6 +214,7 @@ export function VideoPlayer({
     setDuration(0);
     setPlaying(false);
     setError(null);
+    setUpNext(null);
   }
 
   useEffect(() => {
@@ -177,7 +247,9 @@ export function VideoPlayer({
       }
     }
     resumeAppliedRef.current = true;
-  }, [video.progress, speed, volume, muted]);
+    applyTracks();
+    if (autoPlay) el.play().catch(() => undefined);
+  }, [video.progress, speed, volume, muted, applyTracks, autoPlay]);
 
   const handleTimeUpdate = useCallback(() => {
     const el = videoRef.current;
@@ -199,7 +271,8 @@ export function VideoPlayer({
     const el = videoRef.current;
     if (el) saveProgress(el.duration, el.duration);
     onEnded();
-  }, [saveProgress, onEnded]);
+    if (nextTitle) setUpNext(UP_NEXT_SECONDS);
+  }, [saveProgress, onEnded, nextTitle]);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -224,7 +297,8 @@ export function VideoPlayer({
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
-      el.play();
+      setUpNext(null);
+      el.play().catch(() => undefined);
       setPlaying(true);
     } else {
       el.pause();
@@ -331,6 +405,18 @@ export function VideoPlayer({
         case "C":
           onToggleComplete();
           break;
+        case "n":
+        case "N":
+          onNext();
+          break;
+        case "p":
+        case "P":
+          onPrev();
+          break;
+        case "s":
+        case "S":
+          cycleCaptions();
+          break;
         case "?":
           setShowShortcuts((v) => !v);
           break;
@@ -345,7 +431,21 @@ export function VideoPlayer({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [togglePlay, skip, toggleFullscreen, toggleMute, changeVolume, changeSpeed, onToggleComplete, speed, volume, showShortcuts]);
+  }, [
+    togglePlay,
+    skip,
+    toggleFullscreen,
+    toggleMute,
+    changeVolume,
+    changeSpeed,
+    onToggleComplete,
+    onNext,
+    onPrev,
+    cycleCaptions,
+    speed,
+    volume,
+    showShortcuts,
+  ]);
 
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const completed = video.progress?.completed ?? false;
@@ -381,7 +481,31 @@ export function VideoPlayer({
             setVolume(el.volume);
             setMuted(el.muted);
           }}
-        />
+        >
+          {subtitles.map((t) => (
+            <track key={t.url} kind="subtitles" src={t.url} label={t.label} srcLang={t.lang ?? undefined} />
+          ))}
+        </video>
+        {upNext !== null && nextTitle && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/80 p-6 text-center">
+            <p className="text-xs uppercase tracking-wide text-white/60">Up next in {upNext}</p>
+            <p className="max-w-md text-lg font-semibold text-white">{nextTitle}</p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setUpNext(null);
+                  onNext();
+                }}
+              >
+                <Play className="size-4" /> Play now
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setUpNext(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
         {error && (
           <div
             role="alert"
@@ -428,6 +552,15 @@ export function VideoPlayer({
           <div className="flex items-center gap-1">
             <Tooltip>
               <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" onClick={onPrev} disabled={!prevTitle} aria-label="Previous video">
+                  <SkipBack className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{prevTitle ? `Previous: ${prevTitle}` : "No previous video"}</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
                 <Button variant="ghost" size="icon" onClick={() => skip(-10)} aria-label="Back 10 seconds">
                   <RotateCcw className="size-4" />
                 </Button>
@@ -454,6 +587,15 @@ export function VideoPlayer({
               <TooltipContent>Forward 10s</TooltipContent>
             </Tooltip>
 
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" onClick={onNext} disabled={!nextTitle} aria-label="Next video">
+                  <SkipForward className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{nextTitle ? `Next: ${nextTitle}` : "No next video"}</TooltipContent>
+            </Tooltip>
+
             <div className="ml-2 flex items-center gap-1.5">
               <Button variant="ghost" size="icon" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
                 <VolumeIcon className="size-4" />
@@ -470,6 +612,22 @@ export function VideoPlayer({
           </div>
 
           <div className="flex items-center gap-2">
+            {subtitles.length > 0 && (
+              <Button
+                variant={activeTrack >= 0 ? "secondary" : "ghost"}
+                size="sm"
+                onClick={cycleCaptions}
+                aria-label="Subtitles"
+                aria-pressed={activeTrack >= 0}
+                title="Subtitles (S)"
+                className="gap-1.5"
+              >
+                <Captions className="size-4" />
+                {activeTrack >= 0 && subtitles.length > 1 && (
+                  <span className="text-xs">{subtitles[activeTrack].label}</span>
+                )}
+              </Button>
+            )}
             <Select
               value={String(speed)}
               onValueChange={(v) => changeSpeed(Number(v))}
