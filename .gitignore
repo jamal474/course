@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local watch progress store
 /.data/
+
+# Netlify CLI
+.netlify
