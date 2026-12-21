@@ -10,7 +10,7 @@ Built with Next.js, Tailwind CSS and shadcn/ui.
 - Videos stream straight from disk with range requests, so seeking is instant and nothing is copied
 - Resumes where you left off, marks a video complete when it ends, and auto-plays the next one
 - Rescan button to pick up new files without restarting
-- Supports `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv` and `.avi` (playback depends on what your browser can decode; `.mp4` and `.webm` work everywhere)
+- Supports `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv` and `.avi` (playback depends on what your browser can decode; `.mp4` and `.webm` work everywhere, and the player explains when a file can't be played)
 
 ## Organize your videos
 
@@ -53,9 +53,23 @@ npm run build
 npm start
 ```
 
-Open the address printed in the terminal (port 3000 by default; use `npm start -- -p 4000` to change it).
+Open http://127.0.0.1:3000 (use `npm start -- -p 4000` to change the port).
 
 For development with hot reload, run `npm run dev` instead. Run the tests with `npm test`.
+
+## Watch from other devices
+
+By default the server only accepts connections from the same computer. To watch from a phone or another computer on your network, set a password in `.env.local` and listen on all interfaces:
+
+```bash
+APP_PASSWORD=choose-a-password
+```
+
+```bash
+npm start -- -H 0.0.0.0
+```
+
+Then open `http://<your-computer's-IP>:3000`. The browser asks for the password once (any user name works). Without `APP_PASSWORD`, anyone on the same network could watch your videos and change your progress.
 
 ## Where progress is stored
 
