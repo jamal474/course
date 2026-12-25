@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { Download, FolderOpen, GraduationCap, Loader2, Upload, X } from "lucide-react";
+import { Download, FolderOpen, Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CourseApp } from "@/components/course-app";
+import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   libraryFromDirectoryHandle,
@@ -331,13 +332,13 @@ export function BrowserApp() {
   return (
     <div className="flex h-dvh w-full flex-col overflow-y-auto bg-background">
       <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <GraduationCap className="size-5 shrink-0 text-primary" />
+        <Logo className="size-6 shrink-0" />
         <span className="truncate text-sm font-semibold">Course Library</span>
         <ThemeToggle className="ml-auto size-7" />
       </div>
       <main className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md text-center">
-          <GraduationCap className="mx-auto mb-4 size-10 text-primary" />
+          <Logo className="mx-auto mb-4 size-14" />
           <h1 className="mb-2 text-xl font-semibold">Watch your downloaded courses</h1>
           <p className="mb-6 text-sm text-muted-foreground">
             Pick the folder that holds your course videos. They play straight from your computer and are never
