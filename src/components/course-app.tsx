@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
-  GraduationCap,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -19,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { SidebarTree } from "@/components/sidebar-tree";
 import { VideoPlayer } from "@/components/video-player";
 import { CoursesGrid } from "@/components/courses-grid";
+import { Logo } from "@/components/logo";
 import { cleanTitle, folderTitle } from "@/lib/format";
 import { ancestorPaths, applyProgress, filterTree, findVideo, flattenVideos } from "@/lib/tree-utils";
 import { serverSource, type LibrarySource, type ProgressPatch } from "@/lib/library-source";
@@ -302,7 +302,7 @@ export function CourseApp({
     return (
       <div className="flex h-dvh w-full flex-col overflow-y-auto bg-background">
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-          <GraduationCap className="size-5 shrink-0 text-primary" />
+          <Logo className="size-6 shrink-0" />
           <span className="truncate text-sm font-semibold">Course Library</span>
           <div className="ml-auto flex items-center gap-1">{headerActions}</div>
           <ThemeToggle className="size-7" />
