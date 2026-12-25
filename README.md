@@ -1,3 +1,5 @@
+<img src="src/app/icon.svg" alt="Course Library icon" width="80" height="80">
+
 # Course Library
 
 A self-hosted video course player for the folders of videos you already have on disk. Point it at a folder, and it turns the folder tree into a course sidebar, streams each video in the browser, and remembers how far you got.
