@@ -4,6 +4,14 @@ All notable changes to Course Library are listed here. Versions follow [Semantic
 
 When releasing, update `VERSION`, the `version` in `package.json` and this file together, then tag the commit.
 
+## [v0.1.1] - 2026-12-26
+
+### Added
+- App icon for browser tabs and phone home screens, also shown in the README ([#19](https://github.com/jamal474/course/pull/19))
+
+### Changed
+- The app header and the browser-only welcome screen show the new logo instead of a graduation cap ([#19](https://github.com/jamal474/course/pull/19))
+
 ## [v0.1.0] - 2026-12-21
 
 First public release.
@@ -26,4 +34,5 @@ First public release.
 - Clean installs from the lockfile ([#2](https://github.com/jamal474/course/pull/2))
 - Suffix range requests, and symlinks that pointed outside the video folder ([#3](https://github.com/jamal474/course/pull/3))
 
+[v0.1.1]: https://github.com/jamal474/course/releases/tag/v0.1.1
 [v0.1.0]: https://github.com/jamal474/course/releases/tag/v0.1.0
